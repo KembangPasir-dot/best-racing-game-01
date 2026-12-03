@@ -1,20 +1,17 @@
 // main.js — the race itself: the state machine (title, countdown, race,
-// finished), the loop, lap counting, collisions, fuel, positions and timing,
+// finished), the loop, lap counting, rival collisions, positions and timing,
 // plus the deterministic ?shot= scenes the screenshots are taken from.
 
 import { buildTrack, poseAt, nearestSample, ROAD_HALF, LAP_COUNT } from './track.js';
-import { makeCar, updatePlayer, crashCar, kmh, TOP_SPEED, CAR_RADIUS } from './car.js';
-import { makeTraffic, updateTraffic } from './traffic.js';
+import { makeCar, updatePlayer, kmh, TOP_SPEED, CAR_RADIUS } from './car.js';
 import { makeRivals, updateRivals, rivalProgress } from './rivals.js';
-import { makeFuel, drainFuel, updateFuel, FUEL_PICKUP } from './fuel.js';
 import { makeInput } from './input.js';
 import { drawScene } from './render.js';
-import { initAudio, setEngine, beep, pickup, crash, toggleMute } from './audio.js';
+import { initAudio, setEngine, beep, toggleMute } from './audio.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const params = new URLSearchParams(window.location.search);
-const seed = Number(params.get('seed') || 1);
 const shot = params.get('shot') || '';
 const autodrive = params.get('autodrive') === '1';
 
@@ -26,15 +23,14 @@ const world = {
   phase: 'title',
   player: null,
   rivals: [],
-  traffic: [],
-  fuelCans: [],
-  fuel: 100,
   lap: 1,
   lapCount: LAP_COUNT,
   raceMs: 0,
   lapStartMs: 0,
   bestLapMs: 0,
   position: 4,
+  prevPosition: 4,
+  score: 0,
   banner: null,
   bannerT: 0,
   lightPhase: 0,
@@ -44,15 +40,13 @@ const world = {
   hint: 0,
   prevHint: 0,
   passedHalf: false,
-  crashCooldown: 0,
-  fuelWarned: false,
   audioStarted: false,
   shotFreeze: false,
 };
 
-window.__fuelRush = { phase: 'title', lap: 1, speedKmh: 0, fuel: 100, position: 4, errors: [] };
+window.__monzaGp = { phase: 'title', lap: 1, speedKmh: 0, position: 4, score: 0, hint: 0, x: 0, y: 0, errors: [] };
 window.addEventListener('error', (e) => {
-  window.__fuelRush.errors.push(String(e.message || e.error));
+  window.__monzaGp.errors.push(String(e.message || e.error));
   document.title = 'ERROR: ' + (e.message || 'game error');
 });
 
@@ -68,14 +62,13 @@ function resetRace() {
     r.lap = 0;
     r.x = p.x; r.y = p.y; r.angle = p.angle;
   });
-  world.traffic = makeTraffic(track, seed);
-  world.fuelCans = makeFuel(track);
-  world.fuel = 100;
   world.lap = 1;
   world.raceMs = 0;
   world.lapStartMs = 0;
   world.bestLapMs = 0;
   world.position = 4;
+  world.prevPosition = 4;
+  world.score = 0;
   world.banner = null;
   world.bannerT = 0;
   world.lightPhase = 0;
@@ -85,8 +78,7 @@ function resetRace() {
   world.hint = track.count - 40;
   world.prevHint = world.hint;
   world.passedHalf = false;
-  world.crashCooldown = 0;
-  world.fuelWarned = false;
+  world.audioStarted = false;
 }
 
 function startCountdown() {
@@ -104,12 +96,15 @@ function lapTime() {
 
 function finishRace() {
   world.phase = 'finished';
+  const bonus = { 1: 1000, 2: 500, 3: 250, 4: 100 }[world.position] || 0;
+  world.score += bonus;
   world.results = {
     position: world.position,
     total: world.rivals.length + 1,
     totalMs: world.raceMs,
     bestLapMs: world.bestLapMs || world.raceMs,
     topKmh: world.topKmh,
+    score: world.score,
   };
   setEngine(0, false);
 }
@@ -122,10 +117,14 @@ function updatePosition() {
   const mine = playerProgress();
   let pos = 1;
   for (const r of world.rivals) if (rivalProgress(r, track) > mine) pos++;
+  // Overtaking pays: +100 per position gained.
+  if (pos < world.prevPosition) world.score += 100 * (world.prevPosition - pos);
+  world.prevPosition = pos;
   world.position = pos;
 }
 
 function update(dt) {
+  if (world.shotFreeze) return; // screenshot scene: hold the frame as set
   if (input.consume('mutePressed')) toggleMute();
   if (!world.audioStarted && input.anyKey) { initAudio(); world.audioStarted = true; }
 
@@ -138,7 +137,6 @@ function update(dt) {
     return;
   }
   if (world.phase === 'countdown') {
-    if (world.shotFreeze) return; // screenshot scene: hold the lights as set
     world.lightT += dt;
     const step = Math.floor(world.lightT / 0.7);
     if (step !== world.lightPhase && step < 3) { world.lightPhase = step; beep(false); }
@@ -157,17 +155,6 @@ function update(dt) {
   const drive = autodrive ? autoInput() : input;
   const speedNorm = Math.abs(world.player.speed) / TOP_SPEED;
 
-  // Fuel: driving burns it; a canister refills a third of the tank.
-  world.fuel = drainFuel(world.fuel, speedNorm, dt);
-  updateFuel(world.fuelCans, dt, world.player, () => {
-    world.fuel = Math.min(100, world.fuel + FUEL_PICKUP);
-    pickup();
-  });
-  if (world.fuel <= 0) {
-    if (world.player.speed > 30) world.player.speed = 30;
-    if (!world.fuelWarned) { world.banner = { text: 'OUT OF FUEL', sub: 'Crawl to a red canister' }; world.bannerT = 2.5; world.fuelWarned = true; }
-  } else if (world.fuel > 5) world.fuelWarned = false;
-
   // Player physics + lap tracking.
   world.prevHint = world.hint;
   world.hint = updatePlayer(world.player, drive, dt, track, world.hint);
@@ -179,35 +166,17 @@ function update(dt) {
     lapTime();
     world.passedHalf = false;
     world.lapStartMs = world.raceMs;
+    world.score += 500; // a lap completed pays 500
     world.lap++;
     if (world.lap > LAP_COUNT) { finishRace(); return; }
     if (world.lap === LAP_COUNT) { world.banner = { text: 'FINAL LAP', sub: '' }; world.bannerT = 2; }
   }
   world.topKmh = Math.max(world.topKmh, kmh(world.player));
 
-  // Traffic + rivals.
-  updateTraffic(world.traffic, dt, track);
+  // Rivals.
   updateRivals(world.rivals, dt, track, true);
 
-  // Collisions: traffic spins the player, rivals just cost speed.
-  if (world.crashCooldown > 0) world.crashCooldown -= dt;
-  for (const t of world.traffic) {
-    const dx = t.x - world.player.x;
-    const dy = t.y - world.player.y;
-    if (dx * dx + dy * dy < (CAR_RADIUS + t.radius) * (CAR_RADIUS + t.radius)) {
-      if (world.crashCooldown <= 0) {
-        crashCar(world.player);
-        crash();
-        world.crashCooldown = 0.9;
-        world.banner = { text: 'CRASH!', sub: '' };
-        world.bannerT = 0.7;
-      }
-      // Push the player out of the traffic car so they do not stick.
-      const d = Math.hypot(dx, dy) || 1;
-      world.player.x -= (dx / d) * 4;
-      world.player.y -= (dy / d) * 4;
-    }
-  }
+  // Bumping a rival just costs speed.
   for (const r of world.rivals) {
     const dx = r.x - world.player.x;
     const dy = r.y - world.player.y;
@@ -222,17 +191,20 @@ function update(dt) {
   }
   updatePosition();
   setEngine(speedNorm, true);
-  syncDebug();
 }
 
 function syncDebug() {
-  const d = window.__fuelRush;
+  const d = window.__monzaGp;
   d.phase = world.phase;
   d.lap = world.lap;
   d.speedKmh = kmh(world.player);
-  d.fuel = Math.round(world.fuel);
   d.position = world.position;
-  document.title = `FUEL RUSH GP lap=${world.lap} pos=${world.position}/4 fuel=${Math.round(world.fuel)} speed=${kmh(world.player)} phase=${world.phase}`;
+  d.score = world.score;
+  d.hint = world.hint;
+  d.x = Math.round(world.player.x);
+  d.y = Math.round(world.player.y);
+  d.raceMs = Math.round(world.raceMs);
+  document.title = `MONZA GP lap=${world.lap} pos=${world.position}/4 speed=${kmh(world.player)} score=${world.score} phase=${world.phase}`;
 }
 
 // Attract mode: steer toward the racing line and brake for sharp bends, so
@@ -267,10 +239,12 @@ function setupShot() {
   } else if (shot === 'play') {
     world.phase = 'race';
     world.lap = 2;
-    world.raceMs = 52000;
-    world.lapStartMs = 28000;
-    world.bestLapMs = 24800;
-    world.fuel = 55;
+    world.raceMs = 18000;
+    world.lapStartMs = 13000;
+    world.bestLapMs = 11800;
+    world.score = 600;
+    world.prevPosition = 2;
+    world.shotFreeze = true;
     const p = poseAt(track, 200, -14);
     world.player.x = p.x; world.player.y = p.y; world.player.angle = p.angle;
     world.player.speed = 200;
@@ -286,10 +260,12 @@ function setupShot() {
   } else if (shot === 'final') {
     world.phase = 'race';
     world.lap = 3;
-    world.raceMs = 128000;
-    world.lapStartMs = 104000;
-    world.bestLapMs = 23600;
-    world.fuel = 38;
+    world.raceMs = 32000;
+    world.lapStartMs = 26000;
+    world.bestLapMs = 11400;
+    world.score = 1300;
+    world.prevPosition = 2;
+    world.shotFreeze = true;
     const p = poseAt(track, 545, 10);
     world.player.x = p.x; world.player.y = p.y; world.player.angle = p.angle;
     world.player.speed = 215;
@@ -307,11 +283,11 @@ function setupShot() {
   } else if (shot === 'end') {
     world.phase = 'finished';
     world.lap = 3;
-    world.raceMs = 148300;
-    world.bestLapMs = 47200;
+    world.raceMs = 36800;
+    world.bestLapMs = 11400;
     world.position = 1;
-    world.fuel = 22;
-    world.results = { position: 1, total: 4, totalMs: 148300, bestLapMs: 47200, topKmh: 231 };
+    world.score = 2800;
+    world.results = { position: 1, total: 4, totalMs: 36800, bestLapMs: 11400, topKmh: 234, score: 2800 };
   }
   syncDebug();
 }
@@ -321,11 +297,21 @@ setupShot();
 if (autodrive && !shot) startCountdown(); // attract mode drives itself
 
 let last = performance.now();
+let frameCount = 0;
 function frame(now) {
+  frameCount++;
+  window.__monzaGp.frames = frameCount;
+  window.__monzaGp.lastNow = Math.round(now);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  update(dt);
-  drawScene(ctx, world);
+  try {
+    update(dt);
+    drawScene(ctx, world);
+  } catch (err) {
+    window.__monzaGp.frameError = String((err && err.message) || err);
+  }
+  // Debug stays live in every phase (title, countdown, race, finished).
+  syncDebug();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

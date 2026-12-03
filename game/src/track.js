@@ -1,18 +1,29 @@
 // track.js — the circuit: a closed Catmull-Rom spline through control points,
 // sampled into a centerline with tangents and normals, plus everything that
 // turns the samples into a readable road (edges, dashes, curbs, start line,
-// infield dressing). The shape is the game's identity: a long bottom straight,
-// a tight left hairpin, and an S-curve across the top.
+// infield dressing). The shape is the game's identity: Autodromo Nazionale
+// di Monza from above — a long main straight, Curva Grande, the Roggia
+// chicane, the two Lesmos, Ascari, and the sweeping Parabolica back onto
+// the straight. A spectator stadium fills the infield.
+//
+// Layout: the world is the top 588 rows of the 1280x720 frame; the bottom
+// 132 rows are the pixel dashboard (drawn by hud.js). All Y coordinates here
+// are the Monza layout fitted into that space: y' = (y - 423) * 0.85 + 294.
 
 export const ROAD_HALF = 46;
 export const SAMPLES = 600;
 export const LAP_COUNT = 3;
 
 // Control points, clockwise, in the 1280x720 frame (HUD bar occupies y 0..60).
+// Monza, from above: the main straight along the bottom, Curva Grande at its
+// right end, the Roggia chicane up the right side, the two Lesmos across the
+// top, the Ascari chicane, and the long Parabolica sweeping back to the
+// straight. Sample 0 is the start/finish line on the main straight.
 const CONTROL = [
-  [620, 615], [880, 630], [1080, 590], [1150, 440], [1100, 300],
-  [960, 185], [800, 235], [640, 150], [450, 165], [280, 210],
-  [170, 330], [190, 470], [330, 570], [470, 625],
+  [620, 461], [880, 470], [1050, 453], [1130, 376], [1130, 291],
+  [1080, 232], [1130, 181], [1090, 121], [990, 83], [870, 70],
+  [720, 62], [580, 58], [520, 83], [460, 53], [400, 87],
+  [330, 155], [280, 257], [300, 359], [400, 436], [500, 457],
 ];
 
 function catmullRom(p0, p1, p2, p3, t) {
@@ -88,8 +99,9 @@ function drawGrass(ctx) {
 }
 
 function drawInfield(ctx, track) {
-  // Infield lawn, trees, a grandstand on the bottom straight and tyre stacks
-  // at the hairpin — the landmarks that make this circuit recognisable.
+  // Infield lawn, the spectator stadium, trees, a grandstand on the main
+  // straight and tyre stacks guarding the Parabolica — the landmarks that
+  // make this circuit recognisable as Monza.
   ctx.fillStyle = '#2a6e34';
   ctx.beginPath();
   ctx.moveTo(track.points[0].x, track.points[0].y);
@@ -97,10 +109,13 @@ function drawInfield(ctx, track) {
   ctx.closePath();
   ctx.fill();
 
-  // Trees (deterministic positions).
+  drawStadium(ctx);
+
+  // Trees (deterministic positions, clear of the road and the stadium).
   const trees = [
-    [640, 300], [700, 330], [760, 290], [560, 350], [880, 420], [950, 480],
-    [420, 320], [330, 380], [1020, 330], [760, 470], [520, 450], [850, 540],
+    [410, 189], [430, 300], [440, 380], [950, 189], [980, 291],
+    [1010, 377], [600, 139], [800, 130], [520, 393], [850, 393],
+    [960, 172], [380, 257], [940, 359],
   ];
   for (const [x, y] of trees) {
     ctx.fillStyle = '#1d5c26';
@@ -109,19 +124,16 @@ function drawInfield(ctx, track) {
     ctx.beginPath(); ctx.arc(x - 3, y - 3, 9, 0, Math.PI * 2); ctx.fill();
   }
 
-  // Grandstand along the bottom straight.
+  // Grandstand along the main straight (label drawn in pixel type by render.js).
   ctx.fillStyle = '#5a4632';
-  ctx.fillRect(700, 668, 220, 26);
+  ctx.fillRect(700, 520, 220, 26);
   ctx.fillStyle = '#7a5c40';
-  ctx.fillRect(700, 668, 220, 8);
+  ctx.fillRect(700, 520, 220, 8);
   ctx.fillStyle = '#ffd23e';
-  for (let i = 0; i < 10; i++) ctx.fillRect(708 + i * 21, 676, 8, 10);
-  ctx.fillStyle = '#fff';
-  ctx.font = 'bold 11px sans-serif';
-  ctx.fillText('GRANDSTAND', 706, 690);
+  for (let i = 0; i < 10; i++) ctx.fillRect(708 + i * 21, 527, 8, 10);
 
-  // Tyre stacks guarding the hairpin.
-  const tyres = [[150, 400], [150, 430], [150, 460], [215, 505], [240, 520]];
+  // Tyre stacks guarding the outside of the Parabolica.
+  const tyres = [[215, 291], [212, 325], [220, 359], [245, 393]];
   for (const [x, y] of tyres) {
     ctx.fillStyle = '#1c1c1c';
     ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fill();
@@ -129,6 +141,60 @@ function drawInfield(ctx, track) {
     ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
   }
 }
+
+// A spectator stadium in the middle of the infield: a concrete bowl with
+// rows of colourful seats all around a green pitch, and a scoreboard on its
+// north side. Decoration only — it never touches the road or the cars.
+function drawStadium(ctx) {
+  const x = 480, y = 172, w = 420, h = 170, r = 34;
+  // Outer concrete wall.
+  ctx.fillStyle = '#878d96';
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fill();
+  // Seating ring: rows of little coloured seats around the pitch.
+  const seats = ['#e63946', '#2f6fd0', '#ffd23e', '#27a35c', '#ff9f1c', '#f5f5f5'];
+  const px = 520, py = 206, pw = 340, ph = 102;
+  for (let sy = y + 14; sy < y + h - 12; sy += 11) {
+    for (let sx = x + 14; sx < x + w - 12; sx += 11) {
+      // Skip the pitch in the middle.
+      if (sx > px - 6 && sx < px + pw + 6 && sy > py - 6 && sy < py + ph + 6) continue;
+      // Skip the rounded corners outside the bowl.
+      const cx = Math.max(x + r, Math.min(sx, x + w - r));
+      const cy = Math.max(y + r, Math.min(sy, y + h - r));
+      const dx = sx - cx, dy = sy - cy;
+      if (dx * dx + dy * dy > r * r) continue;
+      ctx.fillStyle = seats[(Math.round(sx / 11) + Math.round(sy / 11)) % seats.length];
+      ctx.fillRect(sx, sy, 7, 7);
+    }
+  }
+  // The pitch: green, with a halfway line, centre circle and goal boxes.
+  ctx.fillStyle = '#43a047';
+  ctx.beginPath();
+  ctx.roundRect(px, py, pw, ph, 14);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(px + pw / 2, py + 6);
+  ctx.lineTo(px + pw / 2, py + ph - 6);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(px + pw / 2, py + ph / 2, 17, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeRect(px + 8, py + 24, 26, 54);
+  ctx.strokeRect(px + pw - 34, py + 24, 26, 54);
+  // Scoreboard on the north side (text drawn in pixel type by render.js).
+  ctx.fillStyle = '#141414';
+  ctx.beginPath();
+  ctx.roundRect(640, 142, 100, 26, 6);
+  ctx.fill();
+}
+
+// Screen positions of the two world labels, drawn in pixel type by render.js
+// after the world is upscaled (smooth canvas text would turn to mush).
+export const SCOREBOARD = { x: 640, y: 142, w: 100, h: 26 };
+export const GRANDSTAND_LABEL = { x: 810, y: 530 };
 
 function drawRoad(ctx, track) {
   const pts = track.points;
@@ -171,9 +237,11 @@ function drawRoad(ctx, track) {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Red/white curbs on the two tight corners (hairpin left, S-curve top-right).
-  drawCurb(ctx, track, 330, 380);
-  drawCurb(ctx, track, 470, 520);
+  // Red/white curbs on the corners that need them: Roggia, Lesmo, Ascari, Parabolica.
+  drawCurb(ctx, track, 150, 210);
+  drawCurb(ctx, track, 250, 295);
+  drawCurb(ctx, track, 345, 405);
+  drawCurb(ctx, track, 475, 535);
 }
 
 function drawCurb(ctx, track, from, to) {

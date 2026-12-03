@@ -1,4 +1,4 @@
-// FUEL RUSH GP — hand-in program (Node 22, standard library only).
+// MONZA GP — hand-in program (Node 22, standard library only).
 // Copies game/ and screenshots/ from beside this file to /output and writes
 // /output/dossier.json, the summary the judge reads, with the vendored
 // make.fun library. Outside the grader's container, MAKEFUN_OUTPUT_DIR

@@ -1,6 +1,6 @@
 // car.js — the player's car: arcade physics (accelerate, brake, steer, grip),
-// off-track drag, and the top-down car drawing. Speed is in px/s; the HUD
-// shows it as km/h (speed * 0.9, so the 260 px/s top speed reads ~234 km/h).
+// off-track drag, and the top-down car drawing. Speed is in px/s; the
+// dashboard shows it as MPH (speed * 0.9, so the 260 px/s top speed reads ~234).
 
 import { ROAD_HALF, nearestSample } from './track.js';
 
@@ -55,112 +55,43 @@ export function updatePlayer(car, input, dt, track, hint) {
   return near.index;
 }
 
-// A crash: lose most of the speed and spin briefly.
-export function crashCar(car) {
-  car.speed *= 0.3;
-  car.spin = 0.55;
-}
-
-// ---- Road Fighter-style overhead car art (original art drawn in code) ----
-// Small top-down cars, bright colours, a dark outline, a tapered nose, a
-// white roof and a light-blue windshield: the overhead look, drawn fresh,
-// never a copy of a commercial sprite.
+// ---- Road Fighter-style overhead car art, drawn as chunky pixel blocks ----
+// Small top-down cars, bright colours, a dark outline, a stepped nose, a
+// white roof and a light-blue windshield: the overhead look, drawn fresh
+// as rectangles only, never a copy of a commercial sprite. The world is
+// rendered through a low-res buffer, so these blocks read as true pixels.
 
 export function drawRaceCarBody(ctx, color, number, stripe) {
   // Shadow.
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
-  ctx.beginPath();
-  ctx.ellipse(2, 3, 19, 11, 0, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.fillRect(-14, 4, 36, 12);
   // Wheels.
   ctx.fillStyle = '#161616';
   ctx.fillRect(-13, -12, 9, 5);
   ctx.fillRect(5, -12, 9, 5);
   ctx.fillRect(-13, 7, 9, 5);
   ctx.fillRect(5, 7, 9, 5);
-  // Body: flat rear, tapered nose.
-  ctx.beginPath();
-  ctx.moveTo(-17, -6);
-  ctx.lineTo(-17, 6);
-  ctx.lineTo(-12, 9);
-  ctx.lineTo(10, 9);
-  ctx.lineTo(14, 6);
-  ctx.lineTo(18, 0);
-  ctx.lineTo(14, -6);
-  ctx.lineTo(10, -9);
-  ctx.lineTo(-12, -9);
-  ctx.closePath();
+  // Body: dark outline, then colour in stepped blocks for a tapered nose.
+  ctx.fillStyle = '#161616';
+  ctx.fillRect(-18, -10, 38, 20);
   ctx.fillStyle = color;
-  ctx.fill();
-  ctx.strokeStyle = '#161616';
-  ctx.lineWidth = 2;
-  ctx.stroke();
+  ctx.fillRect(-17, -8, 22, 16);
+  ctx.fillRect(3, -9, 10, 18);
+  ctx.fillRect(11, -6, 7, 12);
   // Rear spoiler.
   ctx.fillStyle = '#161616';
-  roundRect(ctx, -20, -11, 4, 22, 2);
-  ctx.fill();
+  ctx.fillRect(-20, -11, 4, 22);
   // Centre stripe (player only).
   if (stripe) {
     ctx.fillStyle = 'rgba(255,255,255,0.8)';
-    ctx.fillRect(-16, -1.5, 26, 3);
+    ctx.fillRect(-16, -2, 26, 4);
   }
   // Windshield.
   ctx.fillStyle = '#bfe3ff';
-  ctx.beginPath();
-  ctx.moveTo(0, -6);
-  ctx.lineTo(7, -5);
-  ctx.lineTo(7, 5);
-  ctx.lineTo(0, 6);
-  ctx.closePath();
-  ctx.fill();
+  ctx.fillRect(1, -6, 6, 12);
   // White roof.
   ctx.fillStyle = 'rgba(255,255,255,0.92)';
-  roundRect(ctx, -9, -6, 8, 12, 2);
-  ctx.fill();
-  // Number in the car's own colour on the white roof.
-  if (number !== undefined && number !== null) {
-    ctx.fillStyle = color;
-    ctx.font = 'bold 11px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(number), -5, 0);
-  }
-}
-
-export function drawRoadCarBody(ctx, color) {
-  // Shadow.
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.beginPath();
-  ctx.ellipse(2, 3, 18, 10, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // Wheels.
-  ctx.fillStyle = '#161616';
-  ctx.fillRect(-12, -11, 8, 4);
-  ctx.fillRect(5, -11, 8, 4);
-  ctx.fillRect(-12, 7, 8, 4);
-  ctx.fillRect(5, 7, 8, 4);
-  // Body: boxier road car, slight nose taper, dark outline.
-  ctx.beginPath();
-  ctx.moveTo(-16, -7);
-  ctx.lineTo(-16, 7);
-  ctx.lineTo(-11, 9);
-  ctx.lineTo(11, 9);
-  ctx.lineTo(15, 5);
-  ctx.lineTo(15, -5);
-  ctx.lineTo(11, -9);
-  ctx.lineTo(-11, -9);
-  ctx.closePath();
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.strokeStyle = '#161616';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  // Windshield + white roof.
-  ctx.fillStyle = '#bfe3ff';
-  ctx.fillRect(0, -6, 7, 12);
-  ctx.fillStyle = 'rgba(255,255,255,0.92)';
-  roundRect(ctx, -9, -6, 8, 12, 2);
-  ctx.fill();
+  ctx.fillRect(-9, -6, 8, 12);
 }
 
 export function drawCar(ctx, car) {
@@ -171,21 +102,11 @@ export function drawCar(ctx, car) {
   ctx.restore();
 
   if (car.smoke > 0) {
+    // Dust puffs as chunky pixel squares.
+    const s = 7 + (0.25 - car.smoke) * 30;
     ctx.fillStyle = 'rgba(220,210,180,0.5)';
-    ctx.beginPath();
-    ctx.arc(car.x - Math.cos(car.angle) * 16, car.y - Math.sin(car.angle) * 16, 7 + (0.25 - car.smoke) * 30, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillRect(car.x - Math.cos(car.angle) * 16 - s / 2, car.y - Math.sin(car.angle) * 16 - s / 2, s, s);
   }
-}
-
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
 }
 
 export function kmh(car) {

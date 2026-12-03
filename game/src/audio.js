@@ -1,7 +1,7 @@
 // audio.js — every sound is generated in code with WebAudio: an engine hum
-// that follows the car's speed, countdown beeps, a pickup blip and a crash
-// thud. No sound files, no network. Audio starts on the first key or click,
-// so the browser's autoplay rules are never fought.
+// that follows the car's speed and countdown beeps. No sound files, no
+// network. Audio starts on the first key or click, so the browser's autoplay
+// rules are never fought.
 
 let ctx = null;
 let engineOsc = null;
@@ -61,30 +61,4 @@ function blip(freq, dur, type, vol) {
 
 export function beep(final) {
   blip(final ? 1320 : 880, final ? 0.35 : 0.16, 'square', 0.14);
-}
-
-export function pickup() {
-  blip(660, 0.09, 'sine', 0.16);
-  setTimeout(() => blip(990, 0.12, 'sine', 0.16), 70);
-}
-
-export function crash() {
-  if (!ctx || muted) return;
-  try {
-    const dur = 0.25;
-    const buf = ctx.createBuffer(1, ctx.sampleRate * dur, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 320;
-    const g = ctx.createGain();
-    g.gain.value = 0.3;
-    src.connect(filter);
-    filter.connect(g);
-    g.connect(ctx.destination);
-    src.start();
-  } catch { /* sound is decoration */ }
 }
